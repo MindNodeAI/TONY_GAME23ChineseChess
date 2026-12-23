@@ -1,0 +1,1015 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>中國象棋 - 楚河漢界</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Tone.js 用於合成木頭落子音效 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- 引入適合的傳統書法風格字體 (Noto Serif TC) -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@600;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Serif TC', serif;
+            background: radial-gradient(circle at center, #3e2723 0%, #1b0f0a 100%);
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* 木質棋盤質感 */
+        .board-wood {
+            background: #e6c280;
+            background-image: 
+                repeating-linear-gradient(45deg, rgba(139, 69, 19, 0.03) 0px, rgba(139, 69, 19, 0.03) 2px, transparent 2px, transparent 4px),
+                linear-gradient(135deg, #f0d39a 0%, #d4a359 100%);
+            box-shadow: 
+                0 20px 50px rgba(0,0,0,0.8),
+                inset 0 0 0 4px #5c3a21,
+                inset 0 0 0 8px #e6c280,
+                inset 0 0 20px rgba(92, 58, 33, 0.4);
+        }
+
+        /* 棋子立體樣式 */
+        .chess-piece {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: transform 0.15s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.15s ease;
+            background: radial-gradient(circle at 35% 35%, #fff5e1 0%, #e6c999 60%, #b58d52 100%);
+            box-shadow: 
+                0 4px 6px rgba(0,0,0,0.4),
+                0 2px 2px rgba(0,0,0,0.3),
+                inset 0 -3px 5px rgba(0,0,0,0.2),
+                inset 0 2px 3px rgba(255,255,255,0.8);
+            z-index: 10;
+        }
+
+        .chess-piece::before {
+            content: '';
+            position: absolute;
+            inset: 7%;
+            border-radius: 50%;
+            border: 1.5px solid currentColor;
+            opacity: 0.6;
+        }
+
+        .chess-piece.red {
+            color: #b71c1c;
+        }
+
+        .chess-piece.black {
+            color: #1a1a1a;
+        }
+
+        .chess-piece.selected {
+            transform: translate(-50%, -55%) scale(1.1);
+            box-shadow: 
+                0 12px 20px rgba(0,0,0,0.5),
+                0 0 15px 4px rgba(255, 215, 0, 0.8);
+            z-index: 20;
+        }
+
+        .chess-piece.last-move::after {
+            content: '';
+            position: absolute;
+            inset: -4px;
+            border-radius: 50%;
+            border: 2px dashed #ff9800;
+            animation: spin 8s linear infinite;
+        }
+
+        @keyframes spin {
+            100% { transform: rotate(360deg); }
+        }
+
+        /* 合法移動提示點 */
+        .move-dot {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            border-radius: 50%;
+            background: rgba(46, 125, 50, 0.85);
+            box-shadow: 0 0 6px rgba(255, 255, 255, 0.8);
+            cursor: pointer;
+            z-index: 15;
+            transition: transform 0.1s;
+        }
+
+        .move-dot:hover {
+            transform: translate(-50%, -50%) scale(1.3);
+        }
+
+        /* 可吃子提示框 */
+        .capture-ring {
+            position: absolute;
+            transform: translate(-50%, -50%);
+            border-radius: 50%;
+            border: 3px solid rgba(211, 47, 47, 0.9);
+            background: rgba(211, 47, 47, 0.15);
+            box-shadow: 0 0 10px rgba(211, 47, 47, 0.6);
+            cursor: pointer;
+            z-index: 25;
+            animation: pulse 1.2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: translate(-50%, -50%) scale(1); }
+            50% { transform: translate(-50%, -50%) scale(1.08); }
+        }
+
+        /* 按鈕樣式 */
+        .game-btn {
+            background: linear-gradient(180deg, #8d6e63 0%, #5d4037 100%);
+            border: 1px solid #a1887f;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.2);
+            transition: all 0.15s ease;
+        }
+        .game-btn:hover:not(:disabled) {
+            background: linear-gradient(180deg, #a1887f 0%, #6d4c41 100%);
+            transform: translateY(-1px);
+        }
+        .game-btn:active:not(:disabled) {
+            transform: translateY(1px);
+            box-shadow: 0 1px 2px rgba(0,0,0,0.4);
+        }
+        .game-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-2 sm:p-4 text-amber-50">
+
+    <!-- 頂部狀態欄 -->
+    <header class="w-full max-w-lg flex flex-col items-center mb-3 gap-2">
+        <div class="flex items-center justify-between w-full px-2">
+            <h1 class="text-2xl sm:text-3xl font-black tracking-widest text-amber-200 drop-shadow-md">
+                中國象棋
+            </h1>
+            <div id="turn-indicator" class="flex items-center gap-2 px-4 py-1.5 rounded-full bg-black/40 border border-amber-500/40 shadow-inner">
+                <span id="turn-dot" class="w-3.5 h-3.5 rounded-full bg-red-600 shadow-[0_0_8px_#dc2626]"></span>
+                <span id="turn-text" class="text-sm sm:text-base font-bold tracking-wider">紅方回合</span>
+            </div>
+        </div>
+        <!-- 狀態訊息橫幅（將軍提示 / 遊戲結束） -->
+        <div id="status-banner" class="h-7 flex items-center justify-center">
+            <span id="status-text" class="text-sm sm:text-base font-bold text-amber-300 tracking-wider opacity-0 transition-opacity duration-300"></span>
+        </div>
+    </header>
+
+    <!-- 棋盤容器 -->
+    <main class="relative w-full max-w-lg flex justify-center items-center">
+        <div id="board-wrapper" class="board-wood relative rounded-xl p-3 sm:p-5 w-full" style="aspect-ratio: 9 / 10;">
+            <!-- SVG 繪製棋盤格線與楚河漢界 -->
+            <div id="board-inner" class="relative w-full h-full">
+                <svg id="board-svg" class="w-full h-full block" viewBox="0 0 900 1000">
+                    <!-- 背景線條由 JS 動態生成，確保精準對齊 -->
+                </svg>
+                <!-- 棋子與提示層 -->
+                <div id="pieces-layer" class="absolute inset-0"></div>
+                <div id="hints-layer" class="absolute inset-0 pointer-events-none"></div>
+            </div>
+
+            <!-- 遊戲結束結算彈窗（取代 alert） -->
+            <div id="game-modal" class="hidden absolute inset-0 z-40 bg-black/70 backdrop-blur-sm rounded-xl flex items-center justify-center p-4">
+                <div class="bg-amber-950/95 border-2 border-amber-500/70 rounded-2xl p-6 max-w-xs w-full text-center shadow-2xl">
+                    <div id="modal-badge" class="text-4xl mb-2">🏆</div>
+                    <h2 id="modal-title" class="text-2xl font-black text-amber-200 tracking-widest mb-2">紅方獲勝</h2>
+                    <p id="modal-desc" class="text-sm text-amber-100/80 mb-6">絕殺無解，精彩對局！</p>
+                    <button id="btn-modal-restart" class="game-btn w-full py-2.5 rounded-xl font-bold text-amber-50 tracking-wider">
+                        再來一局
+                    </button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 底部控制按鈕 -->
+    <footer class="w-full max-w-lg flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 mt-4">
+        <button id="btn-mode" class="game-btn px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1.5 text-amber-50">
+            <span>🤖</span>
+            <span id="mode-label">對戰電腦</span>
+        </button>
+        <button id="btn-undo" class="game-btn px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1.5 text-amber-50" disabled>
+            <span>↩</span>
+            <span>悔棋</span>
+        </button>
+        <button id="btn-restart" class="game-btn px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1.5 text-amber-50">
+            <span>↻</span>
+            <span>重新開始</span>
+        </button>
+        <button id="btn-sound" class="game-btn px-3.5 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1 text-amber-50" title="音效開關">
+            <span id="sound-icon">🔊</span>
+        </button>
+    </footer>
+
+    <script>
+        /**
+         * 中國象棋核心邏輯與 UI 控制
+         * 棋盤座標系：row (0~9, 上黑下紅), col (0~8, 左至右)
+         */
+        const ROWS = 10;
+        const COLS = 9;
+
+        // 棋子定義：紅方大寫，黑方小寫
+        const PIECE_LABELS = {
+            K: '帥', A: '仕', E: '相', H: '傌', R: '俥', C: '炮', P: '兵',
+            k: '將', a: '士', e: '象', h: '馬', r: '車', c: '包', p: '卒'
+        };
+
+        // AI 基礎子力價值
+        const PIECE_VALUES = {
+            k: 10000, r: 900, c: 450, h: 400, e: 200, a: 200, p: 120
+        };
+
+        // 遊戲狀態變數
+        let board = [];
+        let currentTurn = 'red'; // 'red' | 'black'
+        let selectedPos = null;  // { r, c }
+        let legalMovesForSelected = [];
+        let moveHistory = [];
+        let lastMove = null;     // { from: {r,c}, to: {r,c} }
+        let vsAI = true;         // 預設單人對戰電腦（電腦執黑）
+        let isGameOver = false;
+        let aiThinking = false;
+        let soundEnabled = true;
+
+        // 音效合成器 (Tone.js)
+        let woodSynth = null;
+        let checkSynth = null;
+
+        function initAudio() {
+            if (woodSynth || typeof Tone === 'undefined') return;
+            try {
+                woodSynth = new Tone.MembraneSynth({
+                    pitchDecay: 0.02,
+                    octaves: 2,
+                    envelope: { attack: 0.001, decay: 0.09, sustain: 0, release: 0.05 }
+                }).toDestination();
+                woodSynth.volume.value = -4;
+
+                checkSynth = new Tone.Synth({
+                    oscillator: { type: 'triangle' },
+                    envelope: { attack: 0.01, decay: 0.25, sustain: 0, release: 0.1 }
+                }).toDestination();
+                checkSynth.volume.value = -8;
+            } catch (err) {
+                console.warn('音效初始化略過:', err);
+            }
+        }
+
+        function playSound(type) {
+            if (!soundEnabled) return;
+            try {
+                initAudio();
+                if (Tone.context && Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+                if (type === 'move' && woodSynth) {
+                    woodSynth.triggerAttackRelease('G3', '32n');
+                } else if (type === 'capture' && woodSynth) {
+                    woodSynth.triggerAttackRelease('C3', '16n');
+                } else if (type === 'check' && checkSynth) {
+                    checkSynth.triggerAttackRelease('E5', '16n');
+                }
+            } catch (e) {
+                // 忽略瀏覽器自動播放限制錯誤
+            }
+        }
+
+        /**
+         * 繪製高精準度 SVG 棋盤（格線、九宮斜線、楚河漢界、兵炮十字標記）
+         */
+        function drawBoardSVG() {
+            const svg = document.getElementById('board-svg');
+            const strokeColor = '#4e2a14';
+            let html = '';
+
+            // 外框雙線裝飾
+            html += `<rect x="36" y="36" width="828" height="928" fill="none" stroke="${strokeColor}" stroke-width="5" rx="4"/>`;
+            html += `<rect x="50" y="50" width="800" height="900" fill="none" stroke="${strokeColor}" stroke-width="2.5"/>`;
+
+            // 10 條橫線
+            for (let r = 0; r < ROWS; r++) {
+                const y = 50 + r * 100;
+                html += `<line x1="50" y1="${y}" x2="850" y2="${y}" stroke="${strokeColor}" stroke-width="2.2"/>`;
+            }
+
+            // 9 條直線（中間 7 條在楚河漢界處斷開）
+            for (let c = 0; c < COLS; c++) {
+                const x = 50 + c * 100;
+                if (c === 0 || c === 8) {
+                    html += `<line x1="${x}" y1="50" x2="${x}" y2="950" stroke="${strokeColor}" stroke-width="2.5"/>`;
+                } else {
+                    html += `<line x1="${x}" y1="50" x2="${x}" y2="450" stroke="${strokeColor}" stroke-width="2.2"/>`;
+                    html += `<line x1="${x}" y1="550" x2="${x}" y2="950" stroke="${strokeColor}" stroke-width="2.2"/>`;
+                }
+            }
+
+            // 上下九宮格斜線
+            html += `<line x1="350" y1="50" x2="550" y2="250" stroke="${strokeColor}" stroke-width="2"/>`;
+            html += `<line x1="550" y1="50" x2="350" y2="250" stroke="${strokeColor}" stroke-width="2"/>`;
+            html += `<line x1="350" y1="750" x2="550" y2="950" stroke="${strokeColor}" stroke-width="2"/>`;
+            html += `<line x1="550" y1="750" x2="350" y2="950" stroke="${strokeColor}" stroke-width="2"/>`;
+
+            // 炮位與兵卒起始位直角標記
+            const markCoords = [
+                [1, 2], [7, 2], [0, 3], [2, 3], [4, 3], [6, 3], [8, 3],
+                [1, 7], [7, 7], [0, 6], [2, 6], [4, 6], [6, 6], [8, 6]
+            ];
+            const gap = 8;
+            const len = 18;
+            markCoords.forEach(([c, r]) => {
+                const cx = 50 + c * 100;
+                const cy = 50 + r * 100;
+                // 左上與左下（非左邊界才畫）
+                if (c > 0) {
+                    html += `<polyline points="${cx - gap - len},${cy - gap} ${cx - gap},${cy - gap} ${cx - gap},${cy - gap - len}" fill="none" stroke="${strokeColor}" stroke-width="2"/>`;
+                    html += `<polyline points="${cx - gap - len},${cy + gap} ${cx - gap},${cy + gap} ${cx - gap},${cy + gap + len}" fill="none" stroke="${strokeColor}" stroke-width="2"/>`;
+                }
+                // 右上與右下（非右邊界才畫）
+                if (c < 8) {
+                    html += `<polyline points="${cx + gap + len},${cy - gap} ${cx + gap},${cy - gap} ${cx + gap},${cy - gap - len}" fill="none" stroke="${strokeColor}" stroke-width="2"/>`;
+                    html += `<polyline points="${cx + gap + len},${cy + gap} ${cx + gap},${cy + gap} ${cx + gap},${cy + gap + len}" fill="none" stroke="${strokeColor}" stroke-width="2"/>`;
+                }
+            });
+
+            // 楚河漢界文字
+            html += `<text x="250" y="516" text-anchor="middle" fill="${strokeColor}" font-size="46" font-weight="900" letter-spacing="24">楚河</text>`;
+            html += `<text x="650" y="516" text-anchor="middle" fill="${strokeColor}" font-size="46" font-weight="900" letter-spacing="24">漢界</text>`;
+
+            svg.innerHTML = html;
+        }
+
+        /**
+         * 初始化標準象棋開局陣列
+         */
+        function createInitialBoard() {
+            return [
+                ['r', 'h', 'e', 'a', 'k', 'a', 'e', 'h', 'r'],
+                [null, null, null, null, null, null, null, null, null],
+                [null, 'c', null, null, null, null, null, 'c', null],
+                ['p', null, 'p', null, 'p', null, 'p', null, 'p'],
+                [null, null, null, null, null, null, null, null, null],
+                [null, null, null, null, null, null, null, null, null],
+                ['P', null, 'P', null, 'P', null, 'P', null, 'P'],
+                [null, 'C', null, null, null, null, null, 'C', null],
+                [null, null, null, null, null, null, null, null, null],
+                ['R', 'H', 'E', 'A', 'K', 'A', 'E', 'H', 'R']
+            ];
+        }
+
+        function getPieceSide(piece) {
+            if (!piece) return null;
+            return piece === piece.toUpperCase() ? 'red' : 'black';
+        }
+
+        function inBounds(r, c) {
+            return r >= 0 && r < ROWS && c >= 0 && c < COLS;
+        }
+
+        function cloneBoard(b) {
+            return b.map(row => row.slice());
+        }
+
+        /**
+         * 產生單一棋子的基本走法（尚未過濾「送將」與「飛將」）
+         */
+        function getPseudoMoves(b, r, c) {
+            const piece = b[r][c];
+            if (!piece) return [];
+            const side = getPieceSide(piece);
+            const type = piece.toLowerCase();
+            const moves = [];
+
+            const addIfValid = (nr, nc) => {
+                if (!inBounds(nr, nc)) return;
+                const target = b[nr][nc];
+                if (!target || getPieceSide(target) !== side) {
+                    moves.push({ r: nr, c: nc });
+                }
+            };
+
+            if (type === 'k') {
+                // 帥 / 將：九宮內上下左右一步
+                const rMin = side === 'red' ? 7 : 0;
+                const rMax = side === 'red' ? 9 : 2;
+                const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+                for (const [dr, dc] of dirs) {
+                    const nr = r + dr, nc = c + dc;
+                    if (nr >= rMin && nr <= rMax && nc >= 3 && nc <= 5) {
+                        addIfValid(nr, nc);
+                    }
+                }
+            } else if (type === 'a') {
+                // 仕 / 士：九宮內斜走一步
+                const rMin = side === 'red' ? 7 : 0;
+                const rMax = side === 'red' ? 9 : 2;
+                const dirs = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+                for (const [dr, dc] of dirs) {
+                    const nr = r + dr, nc = c + dc;
+                    if (nr >= rMin && nr <= rMax && nc >= 3 && nc <= 5) {
+                        addIfValid(nr, nc);
+                    }
+                }
+            } else if (type === 'e') {
+                // 相 / 象：田字走法、不可過河、塞象眼檢查
+                const rMin = side === 'red' ? 5 : 0;
+                const rMax = side === 'red' ? 9 : 4;
+                const dirs = [[-2, -2], [-2, 2], [2, -2], [2, 2]];
+                for (const [dr, dc] of dirs) {
+                    const nr = r + dr, nc = c + dc;
+                    const eyeR = r + dr / 2, eyeC = c + dc / 2;
+                    if (nr >= rMin && nr <= rMax && nc >= 0 && nc < COLS && !b[eyeR][eyeC]) {
+                        addIfValid(nr, nc);
+                    }
+                }
+            } else if (type === 'h') {
+                // 傌 / 馬：日字走法、拐馬腳檢查
+                const jumps = [
+                    [-2, -1, -1, 0], [-2, 1, -1, 0],
+                    [2, -1, 1, 0],   [2, 1, 1, 0],
+                    [-1, -2, 0, -1], [1, -2, 0, -1],
+                    [-1, 2, 0, 1],   [1, 2, 0, 1]
+                ];
+                for (const [dr, dc, legR, legC] of jumps) {
+                    const mr = r + legR, mc = c + legC;
+                    if (inBounds(mr, mc) && !b[mr][mc]) {
+                        addIfValid(r + dr, c + dc);
+                    }
+                }
+            } else if (type === 'r') {
+                // 俥 / 車：直線任意格直到阻擋
+                const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+                for (const [dr, dc] of dirs) {
+                    let nr = r + dr, nc = c + dc;
+                    while (inBounds(nr, nc)) {
+                        if (!b[nr][nc]) {
+                            moves.push({ r: nr, c: nc });
+                        } else {
+                            if (getPieceSide(b[nr][nc]) !== side) {
+                                moves.push({ r: nr, c: nc });
+                            }
+                            break;
+                        }
+                        nr += dr;
+                        nc += dc;
+                    }
+                }
+            } else if (type === 'c') {
+                // 炮 / 包：移動如車，吃子需隔一子（炮架）
+                const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+                for (const [dr, dc] of dirs) {
+                    let nr = r + dr, nc = c + dc;
+                    let jumped = false;
+                    while (inBounds(nr, nc)) {
+                        if (!jumped) {
+                            if (!b[nr][nc]) {
+                                moves.push({ r: nr, c: nc });
+                            } else {
+                                jumped = true;
+                            }
+                        } else {
+                            if (b[nr][nc]) {
+                                if (getPieceSide(b[nr][nc]) !== side) {
+                                    moves.push({ r: nr, c: nc });
+                                }
+                                break;
+                            }
+                        }
+                        nr += dr;
+                        nc += dc;
+                    }
+                }
+            } else if (type === 'p') {
+                // 兵 / 卒：過河前只能向前，過河後可左右移動一步
+                const forward = side === 'red' ? -1 : 1;
+                addIfValid(r + forward, c);
+                const crossedRiver = side === 'red' ? r <= 4 : r >= 5;
+                if (crossedRiver) {
+                    addIfValid(r, c - 1);
+                    addIfValid(r, c + 1);
+                }
+            }
+
+            return moves;
+        }
+
+        /**
+         * 檢查兩將是否直接照面（王見王 / 飛將違例）
+         */
+        function kingsFacing(b) {
+            let redK = null, blackK = null;
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 3; c <= 5; c++) {
+                    if (b[r][c] === 'K') redK = { r, c };
+                    if (b[r][c] === 'k') blackK = { r, c };
+                }
+            }
+            if (!redK || !blackK || redK.c !== blackK.c) return false;
+            for (let r = blackK.r + 1; r < redK.r; r++) {
+                if (b[r][redK.c]) return false;
+            }
+            return true;
+        }
+
+        /**
+         * 檢查指定陣營 ('red' | 'black') 是否正處於被將軍狀態
+         */
+        function isInCheck(b, side) {
+            if (kingsFacing(b)) return true;
+
+            const kingChar = side === 'red' ? 'K' : 'k';
+            let kr = -1, kc = -1;
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    if (b[r][c] === kingChar) {
+                        kr = r;
+                        kc = c;
+                        break;
+                    }
+                }
+            }
+            if (kr === -1) return true;
+
+            const enemy = side === 'red' ? 'black' : 'red';
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    if (b[r][c] && getPieceSide(b[r][c]) === enemy) {
+                        const moves = getPseudoMoves(b, r, c);
+                        for (const m of moves) {
+                            if (m.r === kr && m.c === kc) return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        /**
+         * 取得某位置棋子的所有「完全合法」走法（排除自陷將軍與飛將）
+         */
+        function getLegalMoves(b, r, c) {
+            const piece = b[r][c];
+            if (!piece) return [];
+            const side = getPieceSide(piece);
+            const pseudo = getPseudoMoves(b, r, c);
+            const legal = [];
+
+            for (const m of pseudo) {
+                const savedTarget = b[m.r][m.c];
+                b[m.r][m.c] = piece;
+                b[r][c] = null;
+
+                if (!isInCheck(b, side)) {
+                    legal.push(m);
+                }
+
+                b[r][c] = piece;
+                b[m.r][m.c] = savedTarget;
+            }
+            return legal;
+        }
+
+        /**
+         * 取得某方所有可用走法
+         */
+        function getAllLegalMoves(b, side) {
+            const all = [];
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    if (b[r][c] && getPieceSide(b[r][c]) === side) {
+                        const moves = getLegalMoves(b, r, c);
+                        for (const m of moves) {
+                            all.push({ fromR: r, fromC: c, toR: m.r, toC: m.c });
+                        }
+                    }
+                }
+            }
+            return all;
+        }
+
+        /**
+         * 渲染棋子與移動提示層
+         */
+        function renderBoard() {
+            const piecesLayer = document.getElementById('pieces-layer');
+            const hintsLayer = document.getElementById('hints-layer');
+            piecesLayer.innerHTML = '';
+            hintsLayer.innerHTML = '';
+
+            // 繪製所有存活棋子
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const piece = board[r][c];
+                    if (!piece) continue;
+
+                    const side = getPieceSide(piece);
+                    const el = document.createElement('div');
+                    el.className = `chess-piece ${side}`;
+                    if (selectedPos && selectedPos.r === r && selectedPos.c === c) {
+                        el.classList.add('selected');
+                    }
+                    if (lastMove && ((lastMove.from.r === r && lastMove.from.c === c) || (lastMove.to.r === r && lastMove.to.c === c))) {
+                        el.classList.add('last-move');
+                    }
+
+                    // 座標對齊 SVG viewBox (900x1000，邊距 50，間距 100)
+                    el.style.left = `${((c + 0.5) / 9) * 100}%`;
+                    el.style.top = `${((r + 0.5) / 10) * 100}%`;
+                    el.style.width = '10.2%';
+                    el.style.aspectRatio = '1 / 1';
+                    el.style.fontSize = 'clamp(15px, 4.3vw, 25px)';
+                    el.style.fontWeight = '900';
+                    el.textContent = PIECE_LABELS[piece];
+
+                    el.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        handleCellClick(r, c);
+                    });
+
+                    piecesLayer.appendChild(el);
+                }
+            }
+
+            // 繪製合法走法圓點與吃子紅圈
+            for (const m of legalMovesForSelected) {
+                const isCapture = Boolean(board[m.r][m.c]);
+                const hint = document.createElement('div');
+                hint.style.left = `${((m.c + 0.5) / 9) * 100}%`;
+                hint.style.top = `${((m.r + 0.5) / 10) * 100}%`;
+
+                if (isCapture) {
+                    hint.className = 'capture-ring pointer-events-auto';
+                    hint.style.width = '10.8%';
+                    hint.style.aspectRatio = '1 / 1';
+                } else {
+                    hint.className = 'move-dot pointer-events-auto';
+                    hint.style.width = '3.6%';
+                    hint.style.aspectRatio = '1 / 1';
+                }
+
+                hint.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    handleCellClick(m.r, m.c);
+                });
+
+                hintsLayer.appendChild(hint);
+            }
+
+            updateHUD();
+        }
+
+        /**
+         * 更新頂部回合指示器與按鈕狀態
+         */
+        function updateHUD() {
+            const turnDot = document.getElementById('turn-dot');
+            const turnText = document.getElementById('turn-text');
+            const btnUndo = document.getElementById('btn-undo');
+
+            if (currentTurn === 'red') {
+                turnDot.className = 'w-3.5 h-3.5 rounded-full bg-red-600 shadow-[0_0_8px_#dc2626]';
+                turnText.textContent = '紅方回合';
+            } else {
+                turnDot.className = 'w-3.5 h-3.5 rounded-full bg-neutral-900 border border-amber-200/50 shadow-[0_0_8px_#000]';
+                turnText.textContent = aiThinking ? '電腦思考中...' : '黑方回合';
+            }
+
+            btnUndo.disabled = moveHistory.length === 0 || aiThinking || isGameOver;
+        }
+
+        function showStatusMessage(msg, highlight = false) {
+            const statusText = document.getElementById('status-text');
+            if (!msg) {
+                statusText.style.opacity = '0';
+                return;
+            }
+            statusText.textContent = msg;
+            statusText.className = highlight
+                ? 'text-sm sm:text-base font-black text-red-400 tracking-widest transition-opacity duration-300 drop-shadow'
+                : 'text-sm sm:text-base font-bold text-amber-300 tracking-wider transition-opacity duration-300';
+            statusText.style.opacity = '1';
+        }
+
+        /**
+         * 處理棋盤點擊互動
+         */
+        function handleCellClick(r, c) {
+            if (isGameOver || aiThinking) return;
+            if (vsAI && currentTurn === 'black') return;
+
+            // 若已選取棋子，檢查是否點擊了合法目標格
+            if (selectedPos) {
+                const isLegalTarget = legalMovesForSelected.some(m => m.r === r && m.c === c);
+                if (isLegalTarget) {
+                    executeMove(selectedPos.r, selectedPos.c, r, c);
+                    return;
+                }
+            }
+
+            // 點擊己方棋子則切換選取
+            const clickedPiece = board[r][c];
+            if (clickedPiece && getPieceSide(clickedPiece) === currentTurn) {
+                if (selectedPos && selectedPos.r === r && selectedPos.c === c) {
+                    selectedPos = null;
+                    legalMovesForSelected = [];
+                } else {
+                    selectedPos = { r, c };
+                    legalMovesForSelected = getLegalMoves(board, r, c);
+                }
+                renderBoard();
+            } else {
+                selectedPos = null;
+                legalMovesForSelected = [];
+                renderBoard();
+            }
+        }
+
+        /**
+         * 執行移動並檢查將軍、困斃與勝負
+         */
+        function executeMove(fromR, fromC, toR, toC) {
+            const movingPiece = board[fromR][fromC];
+            const capturedPiece = board[toR][toC];
+
+            // 紀錄歷史供悔棋使用
+            moveHistory.push({
+                boardSnap: cloneBoard(board),
+                turn: currentTurn,
+                lastMoveSnap: lastMove ? JSON.parse(JSON.stringify(lastMove)) : null
+            });
+
+            board[toR][toC] = movingPiece;
+            board[fromR][fromC] = null;
+            lastMove = { from: { r: fromR, c: fromC }, to: { r: toR, c: toC } };
+            selectedPos = null;
+            legalMovesForSelected = [];
+
+            // 切換回合
+            currentTurn = currentTurn === 'red' ? 'black' : 'red';
+
+            const inCheck = isInCheck(board, currentTurn);
+            const nextLegalMoves = getAllLegalMoves(board, currentTurn);
+
+            if (nextLegalMoves.length === 0) {
+                // 象棋規則：無子可動（絕殺或困斃）皆判負
+                isGameOver = true;
+                playSound('check');
+                renderBoard();
+                const winner = currentTurn === 'red' ? '黑方' : '紅方';
+                const reason = inCheck ? '絕殺將死，精彩對局！' : '對手困斃無子可動！';
+                showStatusMessage(`${winner}獲勝！`, true);
+                openEndModal(`${winner}獲勝`, reason);
+                return;
+            }
+
+            if (inCheck) {
+                playSound('check');
+                showStatusMessage('⚠️ 將軍！', true);
+            } else {
+                playSound(capturedPiece ? 'capture' : 'move');
+                showStatusMessage('');
+            }
+
+            renderBoard();
+
+            // 若為電腦對戰且輪到黑方，觸發 AI 思考
+            if (vsAI && currentTurn === 'black' && !isGameOver) {
+                aiThinking = true;
+                updateHUD();
+                setTimeout(makeAIMove, 260);
+            }
+        }
+
+        /**
+         * 電腦 AI 盤面評估函數（以黑方為正分，紅方為負分）
+         */
+        function evaluateBoard(b) {
+            let score = 0;
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const p = b[r][c];
+                    if (!p) continue;
+                    const side = getPieceSide(p);
+                    const type = p.toLowerCase();
+                    let val = PIECE_VALUES[type] || 0;
+
+                    // 位置加成計算
+                    if (type === 'p') {
+                        // 過河兵卒價值提升，靠近九宮中路更有威脅
+                        const crossed = side === 'black' ? r >= 5 : r <= 4;
+                        if (crossed) {
+                            val += 70 + (4 - Math.abs(4 - c)) * 12;
+                        }
+                    } else if (type === 'h' || type === 'c') {
+                        // 馬與炮偏好中路活躍位置
+                        val += (4 - Math.abs(4 - c)) * 8;
+                    } else if (type === 'r') {
+                        // 車偏好開闊與中腹線
+                        val += (4 - Math.abs(4 - c)) * 6;
+                    }
+
+                    score += side === 'black' ? val : -val;
+                }
+            }
+            return score;
+        }
+
+        /**
+         * Alpha-Beta 剪枝搜尋演算法
+         */
+        function minimax(b, depth, alpha, beta, isMaximizing) {
+            if (depth === 0) {
+                return evaluateBoard(b);
+            }
+
+            const side = isMaximizing ? 'black' : 'red';
+            const moves = getAllLegalMoves(b, side);
+
+            if (moves.length === 0) {
+                return isMaximizing ? -90000 - depth * 100 : 90000 + depth * 100;
+            }
+
+            // 吃子走法優先排序以加速剪枝
+            moves.sort((m1, m2) => {
+                const v1 = b[m1.toR][m1.toC] ? PIECE_VALUES[b[m1.toR][m1.toC].toLowerCase()] : 0;
+                const v2 = b[m2.toR][m2.toC] ? PIECE_VALUES[b[m2.toR][m2.toC].toLowerCase()] : 0;
+                return v2 - v1;
+            });
+
+            if (isMaximizing) {
+                let maxEval = -Infinity;
+                for (const m of moves) {
+                    const moved = b[m.fromR][m.fromC];
+                    const target = b[m.toR][m.toC];
+                    b[m.toR][m.toC] = moved;
+                    b[m.fromR][m.fromC] = null;
+
+                    const ev = minimax(b, depth - 1, alpha, beta, false);
+
+                    b[m.fromR][m.fromC] = moved;
+                    b[m.toR][m.toC] = target;
+
+                    if (ev > maxEval) maxEval = ev;
+                    if (ev > alpha) alpha = ev;
+                    if (beta <= alpha) break;
+                }
+                return maxEval;
+            } else {
+                let minEval = Infinity;
+                for (const m of moves) {
+                    const moved = b[m.fromR][m.fromC];
+                    const target = b[m.toR][m.toC];
+                    b[m.toR][m.toC] = moved;
+                    b[m.fromR][m.fromC] = null;
+
+                    const ev = minimax(b, depth - 1, alpha, beta, true);
+
+                    b[m.fromR][m.fromC] = moved;
+                    b[m.toR][m.toC] = target;
+
+                    if (ev < minEval) minEval = ev;
+                    if (ev < beta) beta = ev;
+                    if (beta <= alpha) break;
+                }
+                return minEval;
+            }
+        }
+
+        function makeAIMove() {
+            if (isGameOver) {
+                aiThinking = false;
+                return;
+            }
+
+            const moves = getAllLegalMoves(board, 'black');
+            if (moves.length === 0) {
+                aiThinking = false;
+                return;
+            }
+
+            // 優先排序吃子著法
+            moves.sort((m1, m2) => {
+                const v1 = board[m1.toR][m1.toC] ? PIECE_VALUES[board[m1.toR][m1.toC].toLowerCase()] : 0;
+                const v2 = board[m2.toR][m2.toC] ? PIECE_VALUES[board[m2.toR][m2.toC].toLowerCase()] : 0;
+                return v2 - v1;
+            });
+
+            let bestMove = moves[0];
+            let bestScore = -Infinity;
+            const searchDepth = 3;
+
+            for (const m of moves) {
+                const moved = board[m.fromR][m.fromC];
+                const target = board[m.toR][m.toC];
+                board[m.toR][m.toC] = moved;
+                board[m.fromR][m.fromC] = null;
+
+                // 加入微小隨機擾動讓開局變化更自然
+                const score = minimax(board, searchDepth - 1, -Infinity, Infinity, false) + (Math.random() * 6 - 3);
+
+                board[m.fromR][m.fromC] = moved;
+                board[m.toR][m.toC] = target;
+
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestMove = m;
+                }
+            }
+
+            aiThinking = false;
+            executeMove(bestMove.fromR, bestMove.fromC, bestMove.toR, bestMove.toC);
+        }
+
+        /**
+         * 結束彈窗與控制按鈕功能
+         */
+        function openEndModal(title, desc) {
+            document.getElementById('modal-title').textContent = title;
+            document.getElementById('modal-desc').textContent = desc;
+            document.getElementById('game-modal').classList.remove('hidden');
+        }
+
+        function closeEndModal() {
+            document.getElementById('game-modal').classList.add('hidden');
+        }
+
+        function resetGame() {
+            board = createInitialBoard();
+            currentTurn = 'red';
+            selectedPos = null;
+            legalMovesForSelected = [];
+            moveHistory = [];
+            lastMove = null;
+            isGameOver = false;
+            aiThinking = false;
+            closeEndModal();
+            showStatusMessage('');
+            renderBoard();
+        }
+
+        function undoMove() {
+            if (moveHistory.length === 0 || aiThinking || isGameOver) return;
+
+            // 若在對戰電腦模式下且輪到紅方，一次退回兩步（電腦與玩家各一步）
+            const steps = (vsAI && currentTurn === 'red' && moveHistory.length >= 2) ? 2 : 1;
+            let state = null;
+            for (let i = 0; i < steps; i++) {
+                state = moveHistory.pop();
+            }
+
+            if (state) {
+                board = state.boardSnap;
+                currentTurn = state.turn;
+                lastMove = state.lastMoveSnap;
+                selectedPos = null;
+                legalMovesForSelected = [];
+                showStatusMessage(isInCheck(board, currentTurn) ? '⚠️ 將軍！' : '', true);
+                renderBoard();
+            }
+        }
+
+        // 支援點擊棋盤空白交叉點直接走子
+        document.getElementById('board-inner').addEventListener('click', (e) => {
+            if (!selectedPos || isGameOver || aiThinking) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const relX = (e.clientX - rect.left) / rect.width;
+            const relY = (e.clientY - rect.top) / rect.height;
+            const col = Math.round(relX * 9 - 0.5);
+            const row = Math.round(relY * 10 - 0.5);
+            if (inBounds(row, col)) {
+                handleCellClick(row, col);
+            }
+        });
+
+        // 綁定按鈕事件
+        document.getElementById('btn-restart').addEventListener('click', resetGame);
+        document.getElementById('btn-modal-restart').addEventListener('click', resetGame);
+        document.getElementById('btn-undo').addEventListener('click', undoMove);
+
+        document.getElementById('btn-mode').addEventListener('click', () => {
+            vsAI = !vsAI;
+            document.getElementById('mode-label').textContent = vsAI ? '對戰電腦' : '雙人對弈';
+            document.querySelector('#btn-mode span:first-child').textContent = vsAI ? '🤖' : '👥';
+            resetGame();
+        });
+
+        document.getElementById('btn-sound').addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+        });
+
+        // 啟動遊戲
+        window.onload = function () {
+            drawBoardSVG();
+            resetGame();
+        };
+    </script>
+</body>
+</html>
